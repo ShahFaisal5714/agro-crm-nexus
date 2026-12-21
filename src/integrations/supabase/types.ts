@@ -297,6 +297,76 @@ export type Database = {
           },
         ]
       }
+      deleted_invoice_items: {
+        Row: {
+          created_by: string | null
+          dealer_id: string
+          dealer_name: string | null
+          deleted_at: string
+          deleted_by: string | null
+          description: string | null
+          id: string
+          invoice_date: string
+          invoice_id: string
+          invoice_item_id: string
+          invoice_number: string
+          invoice_source: string | null
+          invoice_status: string
+          product_id: string
+          product_name: string | null
+          product_sku: string | null
+          quantity: number
+          territory_id: string | null
+          total: number
+          unit_price: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_by?: string | null
+          dealer_id: string
+          dealer_name?: string | null
+          deleted_at?: string
+          deleted_by?: string | null
+          description?: string | null
+          id?: string
+          invoice_date: string
+          invoice_id: string
+          invoice_item_id: string
+          invoice_number: string
+          invoice_source?: string | null
+          invoice_status: string
+          product_id: string
+          product_name?: string | null
+          product_sku?: string | null
+          quantity: number
+          territory_id?: string | null
+          total: number
+          unit_price: number
+        }
+        Update: {
+          created_by?: string | null
+          dealer_id?: string
+          dealer_name?: string | null
+          deleted_at?: string
+          deleted_by?: string | null
+          description?: string | null
+          id?: string
+          invoice_date?: string
+          invoice_id?: string
+          invoice_item_id?: string
+          invoice_number?: string
+          invoice_source?: string | null
+          invoice_status?: string
+          product_id?: string
+          product_name?: string | null
+          product_sku?: string | null
+          quantity?: number
+          territory_id?: string | null
+          total?: number
+          unit_price?: number
+        }
+        Relationships: []
+      }
       expenses: {
         Row: {
           amount: number

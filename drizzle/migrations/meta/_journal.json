@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797855008375,
+      "tag": "0000_archive_deleted_invoice_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797855027730,
+      "tag": "0001_optimize_deleted_invoice_history_policy",
+      "breakpoints": true
+    }
+  ]
+}
