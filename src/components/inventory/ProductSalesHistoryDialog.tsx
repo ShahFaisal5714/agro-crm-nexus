@@ -5,6 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
+import { isDeletedInvoiceHistoryEntry, isReturnHistoryEntry, summarizeProductSalesHistory } from "@/lib/productSalesHistory";
 import { Product } from "@/hooks/useProducts";
 import { format } from "date-fns";
 
@@ -20,6 +21,7 @@ interface SaleRow {
   invoice_date: string;
   status: string;
   source?: string;
+  deleted_at?: string;
   quantity: number;
   unit_price: number;
   total: number;
@@ -42,7 +44,7 @@ export const ProductSalesHistoryDialog = ({ product, open, onOpenChange }: Props
         `)
         .eq("product_id", product!.id);
       if (error) throw error;
-      const rows: SaleRow[] = (data || []).map((r: any) => ({
+      const activeRows: SaleRow[] = (data || []).map((r: any) => ({
         id: r.id,
         invoice_number: r.invoices.invoice_number,
         invoice_date: r.invoices.invoice_date,
@@ -53,16 +55,32 @@ export const ProductSalesHistoryDialog = ({ product, open, onOpenChange }: Props
         total: r.total,
         dealer_name: r.invoices.dealers?.dealer_name || "—",
       }));
-      return rows.sort((a, b) => b.invoice_date.localeCompare(a.invoice_date));
+      const { data: archived, error: archiveError } = await supabase
+        .from("deleted_invoice_items")
+        .select("id, invoice_number, invoice_date, invoice_status, invoice_source, deleted_at, quantity, unit_price, total, dealer_name, product_id")
+        .eq("product_id", product!.id)
+        .order("invoice_date", { ascending: false });
+      if (archiveError) throw archiveError;
+      const archivedRows: SaleRow[] = (archived || []).map((r: any) => ({
+        id: `deleted-${r.id}`,
+        invoice_number: r.invoice_number,
+        invoice_date: r.invoice_date,
+        status: "deleted",
+        source: r.invoice_source,
+        deleted_at: r.deleted_at,
+        quantity: r.quantity,
+        unit_price: r.unit_price,
+        total: r.total,
+        dealer_name: r.dealer_name || "—",
+      }));
+      return [...activeRows, ...archivedRows].sort((a, b) =>
+        b.invoice_date.localeCompare(a.invoice_date) ||
+        (b.deleted_at || "").localeCompare(a.deleted_at || ""),
+      );
     },
   });
 
-  const isReturn = (r: SaleRow) => r.source === "sales_return" || r.status === "cancelled";
-  const totalQty = sales.filter((s) => !isReturn(s)).reduce((sum, s) => sum + s.quantity, 0)
-    - sales.filter(isReturn).reduce((sum, s) => sum + s.quantity, 0);
-  const totalAmount = sales.filter((s) => !isReturn(s)).reduce((sum, s) => sum + s.total, 0)
-    - sales.filter(isReturn).reduce((sum, s) => sum + s.total, 0);
-  const uniqueCustomers = new Set(sales.map((s) => s.dealer_name)).size;
+  const { netQuantity, netRevenue, uniqueCustomers } = summarizeProductSalesHistory(sales);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -74,14 +92,14 @@ export const ProductSalesHistoryDialog = ({ product, open, onOpenChange }: Props
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-3 gap-3 mb-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
           <Card><CardContent className="p-3">
             <div className="text-xs text-muted-foreground">Net Quantity Sold</div>
-            <div className="text-xl font-bold">{totalQty}</div>
+            <div className="text-xl font-bold">{netQuantity}</div>
           </CardContent></Card>
           <Card><CardContent className="p-3">
             <div className="text-xs text-muted-foreground">Net Revenue</div>
-            <div className="text-xl font-bold">{formatCurrency(totalAmount)}</div>
+            <div className="text-xl font-bold">{formatCurrency(netRevenue)}</div>
           </CardContent></Card>
           <Card><CardContent className="p-3">
             <div className="text-xs text-muted-foreground">Unique Customers</div>
@@ -108,22 +126,26 @@ export const ProductSalesHistoryDialog = ({ product, open, onOpenChange }: Props
             </TableHeader>
             <TableBody>
               {sales.map((s) => {
-                const ret = isReturn(s);
+                const ret = isReturnHistoryEntry(s);
+                const deleted = isDeletedInvoiceHistoryEntry(s);
                 return (
-                  <TableRow key={s.id}>
-                    <TableCell>{format(new Date(s.invoice_date), "dd MMM yyyy")}</TableCell>
+                  <TableRow key={s.id} className={deleted ? "opacity-65" : undefined}>
+                    <TableCell>
+                      <div>{format(new Date(s.invoice_date), "dd MMM yyyy")}</div>
+                      {deleted && <div className="text-xs text-muted-foreground">Deleted {s.deleted_at ? format(new Date(s.deleted_at), "dd MMM yyyy") : ""}</div>}
+                    </TableCell>
                     <TableCell className="font-mono text-xs">{s.invoice_number}</TableCell>
                     <TableCell>{s.dealer_name}</TableCell>
                     <TableCell className={`text-right ${ret ? "text-destructive" : ""}`}>
-                      {ret ? "-" : ""}{s.quantity}
+                      {ret ? "-" : deleted ? "−" : ""}{s.quantity}
                     </TableCell>
                     <TableCell className="text-right">{formatCurrency(s.unit_price)}</TableCell>
                     <TableCell className={`text-right ${ret ? "text-destructive" : ""}`}>
-                      {ret ? "-" : ""}{formatCurrency(s.total)}
+                      {ret || deleted ? "−" : ""}{formatCurrency(s.total)}
                     </TableCell>
                     <TableCell>
-                      <Badge variant={ret ? "destructive" : "default"}>
-                        {ret ? "Return" : "Sale"}
+                      <Badge variant={ret || deleted ? "destructive" : "default"}>
+                        {deleted ? "Deleted invoice" : ret ? "Return" : "Sale"}
                       </Badge>
                     </TableCell>
                   </TableRow>
