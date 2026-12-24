@@ -124,11 +124,7 @@ export const useInvoicePayments = (invoiceId?: string) => {
       try {
         await supabase.functions.invoke("send-invoice-payment-notification", {
           body: {
-            invoiceId,
-            paymentAmount: amount,
-            paymentDate,
-            paymentMethod,
-            referenceNumber,
+            paymentId: payment.id,
           },
         });
       } catch (emailError) {

@@ -1611,6 +1611,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_insert_valid_cash_transaction: {
+        Args: {
+          p_amount: number
+          p_created_by: string
+          p_reference_id: string
+          p_reference_type: string
+          p_transaction_date: string
+          p_transaction_type: string
+        }
+        Returns: boolean
+      }
       generate_invoice_number: {
         Args: Record<PropertyKey, never>
         Returns: string

@@ -1,19 +1,12 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.86.0";
+import { parsePaymentNotificationRequest } from "./requestValidation.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
 };
-
-interface PaymentNotificationRequest {
-  invoiceId: string;
-  paymentAmount: number;
-  paymentDate: string;
-  paymentMethod: string;
-  referenceNumber?: string;
-}
 
 serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
@@ -62,20 +55,14 @@ serve(async (req: Request): Promise<Response> => {
     const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
 
     // Verify user has permission (admin, finance, or territory_sales_manager)
-    const { data: isAdmin } = await supabaseAdmin.rpc("has_role", {
-      _user_id: userId,
-      _role: "admin",
-    });
-    
-    const { data: isFinance } = await supabaseAdmin.rpc("has_role", {
-      _user_id: userId,
-      _role: "finance",
-    });
-    
-    const { data: isTSM } = await supabaseAdmin.rpc("has_role", {
-      _user_id: userId,
-      _role: "territory_sales_manager",
-    });
+    const [adminRole, financeRole, territoryManagerRole] = await Promise.all([
+      supabaseAdmin.rpc("has_role", { _user_id: userId, _role: "admin" }),
+      supabaseAdmin.rpc("has_role", { _user_id: userId, _role: "finance" }),
+      supabaseAdmin.rpc("has_role", { _user_id: userId, _role: "territory_sales_manager" }),
+    ]);
+    const isAdmin = adminRole.error ? false : adminRole.data === true;
+    const isFinance = financeRole.error ? false : financeRole.data === true;
+    const isTSM = territoryManagerRole.error ? false : territoryManagerRole.data === true;
 
     if (!isAdmin && !isFinance && !isTSM) {
       console.error("User lacks required permissions");
@@ -93,33 +80,30 @@ serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const { invoiceId, paymentAmount, paymentDate, paymentMethod, referenceNumber }: PaymentNotificationRequest = await req.json();
+    let requestBody: unknown;
+    try {
+      requestBody = await req.json();
+    } catch {
+      requestBody = null;
+    }
+    const notificationRequest = parsePaymentNotificationRequest(requestBody);
 
-    // Validate required fields
-    if (!invoiceId || typeof paymentAmount !== "number" || !paymentDate || !paymentMethod) {
+    if (!notificationRequest) {
       return new Response(
         JSON.stringify({ error: "Invalid request data" }),
         { status: 400, headers: { "Content-Type": "application/json", ...corsHeaders } }
       );
     }
 
-    // Get invoice with dealer info using admin client
-    const { data: invoice, error: invoiceError } = await supabaseAdmin
-      .from("invoices")
-      .select(`
-        *,
-        dealers (
-          dealer_name,
-          email,
-          phone,
-          address
-        )
-      `)
-      .eq("id", invoiceId)
-      .single();
+    // Payment details come only from the saved payment record, never the request body.
+    const { data: payment, error: paymentError } = await supabaseAdmin
+      .from("invoice_payments")
+      .select("id, invoice_id, amount, payment_date, payment_method, reference_number")
+      .eq("id", notificationRequest.paymentId)
+      .maybeSingle();
 
-    if (invoiceError || !invoice) {
-      console.error("Error fetching invoice:", invoiceError);
+    if (paymentError || !payment) {
+      console.error("Payment record unavailable for notification");
       // Return generic error to prevent information disclosure
       return new Response(
         JSON.stringify({ success: false, error: "Failed to process request" }),
@@ -127,7 +111,57 @@ serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const dealerEmail = invoice.dealers?.email;
+    const { data: invoice, error: invoiceError } = await supabaseAdmin
+      .from("invoices")
+      .select("invoice_number, total_amount, paid_amount, dealer_id")
+      .eq("id", payment.invoice_id)
+      .maybeSingle();
+
+    const { data: dealer, error: dealerError } = invoice
+      ? await supabaseAdmin
+          .from("dealers")
+          .select("dealer_name, email, territory_id")
+          .eq("id", invoice.dealer_id)
+          .maybeSingle()
+      : { data: null, error: invoiceError };
+
+    if (invoiceError || dealerError || !invoice || !dealer) {
+      console.error("Payment notification records unavailable");
+      return new Response(
+        JSON.stringify({ success: false, error: "Failed to process request" }),
+        { status: 404, headers: { "Content-Type": "application/json", ...corsHeaders } }
+      );
+    }
+
+    // The service-role lookup must still honor a territory manager's assigned territory.
+    if (isTSM && !isAdmin && !isFinance) {
+      const { data: role, error: roleError } = await supabaseAdmin
+        .from("user_roles")
+        .select("territory")
+        .eq("user_id", userId)
+        .eq("role", "territory_sales_manager")
+        .maybeSingle();
+
+      const { data: territory, error: territoryError } = dealer.territory_id
+        ? await supabaseAdmin
+            .from("territories")
+            .select("code")
+            .eq("id", dealer.territory_id)
+            .maybeSingle()
+        : { data: null, error: null };
+
+      if (roleError || territoryError || !role?.territory || !territory?.code || role.territory !== territory.code) {
+        return new Response(
+          JSON.stringify({ error: "Forbidden" }),
+          { status: 403, headers: { "Content-Type": "application/json", ...corsHeaders } }
+        );
+      }
+    }
+
+    const paymentAmount = Number(payment.amount);
+    const invoiceTotal = Number(invoice.total_amount);
+    const invoicePaid = Number(invoice.paid_amount);
+    const dealerEmail = dealer.email;
     if (!dealerEmail) {
       console.log("No dealer email found, skipping notification");
       return new Response(
@@ -136,7 +170,7 @@ serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    const formattedDate = new Date(paymentDate).toLocaleDateString("en-US", {
+    const formattedDate = new Date(`${payment.payment_date}T00:00:00`).toLocaleDateString("en-US", {
       year: "numeric",
       month: "long",
       day: "numeric",
@@ -151,7 +185,7 @@ serve(async (req: Request): Promise<Response> => {
         
         <h2 style="color: #333; border-bottom: 2px solid #2d5a27; padding-bottom: 10px;">Payment Received</h2>
         
-        <p>Dear ${invoice.dealers?.dealer_name || "Valued Customer"},</p>
+        <p>Dear ${dealer.dealer_name || "Valued Customer"},</p>
         
         <p>Thank you for your payment. This email confirms that we have received your payment for the following invoice:</p>
         
@@ -167,12 +201,12 @@ serve(async (req: Request): Promise<Response> => {
             </tr>
             <tr>
               <td style="padding: 8px 0; color: #666;">Payment Method:</td>
-              <td style="padding: 8px 0; text-align: right;">${paymentMethod.charAt(0).toUpperCase() + paymentMethod.slice(1)}</td>
+              <td style="padding: 8px 0; text-align: right;">${payment.payment_method.charAt(0).toUpperCase() + payment.payment_method.slice(1)}</td>
             </tr>
-            ${referenceNumber ? `
+            ${payment.reference_number ? `
             <tr>
               <td style="padding: 8px 0; color: #666;">Reference Number:</td>
-              <td style="padding: 8px 0; text-align: right;">${referenceNumber}</td>
+              <td style="padding: 8px 0; text-align: right;">${payment.reference_number}</td>
             </tr>
             ` : ""}
             <tr style="border-top: 2px solid #ddd;">
@@ -186,16 +220,16 @@ serve(async (req: Request): Promise<Response> => {
           <table style="width: 100%; border-collapse: collapse;">
             <tr>
               <td style="padding: 4px 0; color: #666;">Invoice Total:</td>
-              <td style="padding: 4px 0; text-align: right;">PKR ${invoice.total_amount.toLocaleString()}</td>
+              <td style="padding: 4px 0; text-align: right;">PKR ${invoiceTotal.toLocaleString()}</td>
             </tr>
             <tr>
               <td style="padding: 4px 0; color: #666;">Total Paid:</td>
-              <td style="padding: 4px 0; text-align: right; color: #2d5a27;">PKR ${invoice.paid_amount.toLocaleString()}</td>
+              <td style="padding: 4px 0; text-align: right; color: #2d5a27;">PKR ${invoicePaid.toLocaleString()}</td>
             </tr>
             <tr>
               <td style="padding: 4px 0; font-weight: bold;">Remaining Balance:</td>
-              <td style="padding: 4px 0; text-align: right; font-weight: bold; color: ${(invoice.total_amount - invoice.paid_amount) > 0 ? '#e65100' : '#2d5a27'};">
-                PKR ${(invoice.total_amount - invoice.paid_amount).toLocaleString()}
+              <td style="padding: 4px 0; text-align: right; font-weight: bold; color: ${(invoiceTotal - invoicePaid) > 0 ? '#e65100' : '#2d5a27'};">
+                PKR ${(invoiceTotal - invoicePaid).toLocaleString()}
               </td>
             </tr>
           </table>

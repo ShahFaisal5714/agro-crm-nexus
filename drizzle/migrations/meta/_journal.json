@@ -15,6 +15,13 @@
       "when": 1797855027730,
       "tag": "0001_optimize_deleted_invoice_history_policy",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798113107876,
+      "tag": "0002_secure_selected_cash_and_contact_access",
+      "breakpoints": true
     }
   ]
 }
