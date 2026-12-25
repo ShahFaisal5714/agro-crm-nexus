@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { isCashInflow } from "@/lib/cashTransactionGroups";
 
 export interface CashTransaction {
   id: string;
@@ -32,10 +33,7 @@ export const useCashTransactions = () => {
 
   // Calculate total cash in hand
   const cashInHand = transactions?.reduce((total, tx) => {
-    // Inflow (adds cash): manual_add, dealer_payment, sale_cash, sales_payment, policy_payment
-    // Outflow (reduces cash): supplier_payment, expense
-    const inflowTypes = ["manual_add", "dealer_payment", "sale_cash", "sales_payment", "policy_payment"];
-    if (inflowTypes.includes(tx.transaction_type)) {
+    if (isCashInflow(tx.transaction_type)) {
       return total + tx.amount;
     } else {
       return total - tx.amount;

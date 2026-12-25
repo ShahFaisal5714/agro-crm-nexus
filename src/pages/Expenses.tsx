@@ -16,6 +16,7 @@ import { EditExpenseDialog } from "@/components/expenses/EditExpenseDialog";
 import { DeleteExpenseDialog } from "@/components/expenses/DeleteExpenseDialog";
 import { ViewExpenseDialog } from "@/components/expenses/ViewExpenseDialog";
 import { format } from "date-fns";
+import { summarizeExpensesByCategory } from "@/lib/expenseCategories";
 
 const Expenses = () => {
 const { expenses, isLoading } = useExpenses();
@@ -66,12 +67,8 @@ const { expenses, isLoading } = useExpenses();
     return expenseDate.getMonth() === now.getMonth() && expenseDate.getFullYear() === now.getFullYear();
   }).reduce((sum, e) => sum + e.amount, 0);
 
-  const categoryTotals = expenses.reduce((acc, expense) => {
-    acc[expense.category] = (acc[expense.category] || 0) + expense.amount;
-    return acc;
-  }, {} as Record<string, number>);
-
-  const topCategory = Object.entries(categoryTotals).sort(([, a], [, b]) => b - a)[0];
+  const categoryBreakdown = useMemo(() => summarizeExpensesByCategory(expenses), [expenses]);
+  const topCategory = categoryBreakdown[0];
 
   return (
     <DashboardLayout>
@@ -114,16 +111,41 @@ const { expenses, isLoading } = useExpenses();
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">
-                {topCategory ? topCategory[0] : "N/A"}
+                {topCategory ? topCategory.category : "N/A"}
               </div>
               {topCategory && (
                 <p className="text-xs text-muted-foreground mt-1">
-                  {formatCurrency(topCategory[1])}
+                  {formatCurrency(topCategory.amount)}
                 </p>
               )}
             </CardContent>
           </Card>
         </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Expenses by Category</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {categoryBreakdown.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No expense categories to show yet.</p>
+            ) : (
+              <div className="divide-y">
+                {categoryBreakdown.map((item) => (
+                  <div key={item.category} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+                    <div className="min-w-0">
+                      <p className="font-medium truncate">{item.category}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {item.count} {item.count === 1 ? "expense" : "expenses"}
+                      </p>
+                    </div>
+                    <p className="font-semibold text-right whitespace-nowrap">{formatCurrency(item.amount)}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>

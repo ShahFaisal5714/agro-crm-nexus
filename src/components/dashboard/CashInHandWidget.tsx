@@ -16,6 +16,7 @@ import { formatCurrency } from "@/lib/utils";
 import { useCashTransactions } from "@/hooks/useCashTransactions";
 import { useAuth } from "@/lib/auth";
 import { format } from "date-fns";
+import { groupCashTransactions, isCashInflow } from "@/lib/cashTransactionGroups";
 
 export const CashInHandWidget = () => {
   const { cashInHand, transactions, isLoading, addManualCash, isAddingCash } = useCashTransactions();
@@ -45,10 +46,10 @@ export const CashInHandWidget = () => {
 
   // Get recent transactions for display
   const recentTransactions = transactions.slice(0, 5);
+  const recentTransactionGroups = groupCashTransactions(recentTransactions);
 
   const getTransactionIcon = (type: string) => {
-    const inflowTypes = ["manual_add", "dealer_payment", "sale_cash", "sales_payment", "policy_payment"];
-    if (inflowTypes.includes(type)) {
+    if (isCashInflow(type)) {
       return <TrendingUp className="h-3 w-3 text-green-500" />;
     }
     return <TrendingDown className="h-3 w-3 text-destructive" />;
@@ -76,8 +77,7 @@ export const CashInHandWidget = () => {
   };
 
   const isInflow = (type: string) => {
-    const inflowTypes = ["manual_add", "dealer_payment", "sale_cash", "sales_payment", "policy_payment"];
-    return inflowTypes.includes(type);
+    return isCashInflow(type);
   };
 
   if (isLoading) {
@@ -172,33 +172,36 @@ export const CashInHandWidget = () => {
         {recentTransactions.length > 0 && (
           <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">Recent Transactions</p>
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-              {recentTransactions.map((tx) => (
-                <div
-                  key={tx.id}
-                  className="flex items-center justify-between text-sm py-1 border-b border-border/50 last:border-0"
-                >
-                  <div className="flex items-center gap-2">
-                    {getTransactionIcon(tx.transaction_type)}
-                    <div>
-                      <p className="font-medium">{getTransactionLabel(tx.transaction_type)}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {format(new Date(tx.transaction_date), "MMM dd, yyyy")}
-                      </p>
+            <div className="space-y-3 max-h-48 overflow-y-auto">
+              {recentTransactionGroups.map((group) => (
+                <div key={group.key} className="space-y-1">
+                  <p className="text-xs font-semibold text-muted-foreground">{group.label}</p>
+                  {group.transactions.map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="flex items-center justify-between text-sm py-1 border-b border-border/50 last:border-0"
+                    >
+                      <div className="flex items-center gap-2">
+                        {getTransactionIcon(tx.transaction_type)}
+                        <div>
+                          <p className="font-medium">{getTransactionLabel(tx.transaction_type)}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {format(new Date(tx.transaction_date), "MMM dd, yyyy")}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`font-medium ${
+                          isInflow(tx.transaction_type)
+                            ? "text-green-600"
+                            : "text-destructive"
+                        }`}
+                      >
+                        {isInflow(tx.transaction_type) ? "+" : "-"}
+                        {formatCurrency(tx.amount)}
+                      </span>
                     </div>
-                  </div>
-                  <span
-                    className={`font-medium ${
-                      isInflow(tx.transaction_type)
-                        ? "text-green-600"
-                        : "text-destructive"
-                    }`}
-                  >
-                    {isInflow(tx.transaction_type)
-                      ? "+"
-                      : "-"}
-                    {formatCurrency(tx.amount)}
-                  </span>
+                  ))}
                 </div>
               ))}
             </div>

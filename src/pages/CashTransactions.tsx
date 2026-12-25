@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { Fragment, useState, useMemo } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,7 @@ import { useCashTransactions, CashTransaction } from "@/hooks/useCashTransaction
 import { useAuth } from "@/lib/auth";
 import { format } from "date-fns";
 import { exportToCSV, exportToPDF } from "@/lib/exportUtils";
+import { groupCashTransactions, isCashInflow } from "@/lib/cashTransactionGroups";
 
 const transactionTypes = [
   { value: "all", label: "All Types" },
@@ -118,6 +119,10 @@ const CashTransactions = () => {
       return true;
     });
   }, [transactions, typeFilter, startDate, endDate, searchQuery]);
+  const groupedTransactions = useMemo(
+    () => groupCashTransactions(filteredTransactions),
+    [filteredTransactions],
+  );
 
   const clearFilters = () => {
     setSearchQuery("");
@@ -403,43 +408,49 @@ const CashTransactions = () => {
                 </TableHeader>
                 <TableBody>
                   {filteredTransactions.length > 0 ? (
-                    filteredTransactions.map((tx) => (
-                      <TableRow key={tx.id}>
-                        <TableCell>
-                          {format(new Date(tx.transaction_date), "MMM dd, yyyy")}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {getTransactionLabel(tx.transaction_type)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="max-w-xs truncate">
-                          {tx.description || "-"}
-                        </TableCell>
-                        <TableCell>
-                          {isInflow(tx.transaction_type) ? (
-                            <Badge className="bg-green-500/10 text-green-600 border-green-500/20">
-                              <TrendingUp className="h-3 w-3 mr-1" />
-                              Inflow
-                            </Badge>
-                          ) : (
-                            <Badge className="bg-red-500/10 text-red-600 border-red-500/20">
-                              <TrendingDown className="h-3 w-3 mr-1" />
-                              Outflow
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell
-                          className={`text-right font-medium ${
-                            isInflow(tx.transaction_type)
-                              ? "text-green-600"
-                              : "text-destructive"
-                          }`}
-                        >
-                          {isInflow(tx.transaction_type) ? "+" : "-"}
-                          {formatCurrency(tx.amount)}
-                        </TableCell>
-                      </TableRow>
+                    groupedTransactions.map((group) => (
+                      <Fragment key={group.key}>
+                        <TableRow className="bg-muted/50">
+                          <TableCell colSpan={5} className="font-semibold">
+                            {group.label} <span className="text-muted-foreground font-normal">({group.transactions.length})</span>
+                          </TableCell>
+                        </TableRow>
+                        {group.transactions.map((tx) => {
+                          const inflow = isCashInflow(tx.transaction_type);
+                          return (
+                            <TableRow key={tx.id}>
+                              <TableCell>
+                                {format(new Date(tx.transaction_date), "MMM dd, yyyy")}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant="outline">
+                                  {getTransactionLabel(tx.transaction_type)}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="max-w-xs truncate">
+                                {tx.description || "-"}
+                              </TableCell>
+                              <TableCell>
+                                {inflow ? (
+                                  <Badge className="bg-green-500/10 text-green-600 border-green-500/20">
+                                    <TrendingUp className="h-3 w-3 mr-1" />
+                                    Inflow
+                                  </Badge>
+                                ) : (
+                                  <Badge className="bg-red-500/10 text-red-600 border-red-500/20">
+                                    <TrendingDown className="h-3 w-3 mr-1" />
+                                    Outflow
+                                  </Badge>
+                                )}
+                              </TableCell>
+                              <TableCell className={`text-right font-medium ${inflow ? "text-green-600" : "text-destructive"}`}>
+                                {inflow ? "+" : "-"}
+                                {formatCurrency(tx.amount)}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </Fragment>
                     ))
                   ) : (
                     <TableRow>
@@ -476,7 +487,7 @@ function getTransactionLabel(type: string): string {
 }
 
 function isInflow(type: string): boolean {
-  return type === "manual_add" || type === "dealer_payment";
+  return isCashInflow(type);
 }
 
 export default CashTransactions;

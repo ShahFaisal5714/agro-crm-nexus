@@ -9,19 +9,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { Expense } from "@/hooks/useExpenses";
-
-const EXPENSE_CATEGORIES = [
-  "Travel",
-  "Fuel",
-  "Food & Entertainment",
-  "Office Supplies",
-  "Marketing",
-  "Utilities",
-  "Rent",
-  "Salaries",
-  "Maintenance",
-  "Other",
-];
+import {
+  EXPENSE_CATEGORY_OPTIONS,
+  getExpenseCategoryFormValues,
+  resolveExpenseCategory,
+} from "@/lib/expenseCategories";
 
 interface EditExpenseDialogProps {
   expense: Expense;
@@ -31,16 +23,20 @@ interface EditExpenseDialogProps {
 
 export const EditExpenseDialog = ({ expense, open, onOpenChange }: EditExpenseDialogProps) => {
   const [loading, setLoading] = useState(false);
-  const [category, setCategory] = useState(expense.category);
+  const [initialCategory] = useState(() => getExpenseCategoryFormValues(expense.category));
+  const [category, setCategory] = useState(initialCategory.selection);
+  const [customCategory, setCustomCategory] = useState(initialCategory.customName);
   const queryClient = useQueryClient();
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const resolvedCategory = resolveExpenseCategory(category, customCategory);
+    if (!resolvedCategory) return;
     setLoading(true);
 
     const formData = new FormData(e.currentTarget);
     const expenseData = {
-      category,
+      category: resolvedCategory,
       amount: parseFloat(formData.get("amount") as string),
       expense_date: formData.get("expense_date") as string,
       description: formData.get("description") as string || null,
@@ -78,7 +74,7 @@ export const EditExpenseDialog = ({ expense, open, onOpenChange }: EditExpenseDi
                 <SelectValue placeholder="Select category" />
               </SelectTrigger>
               <SelectContent>
-                {EXPENSE_CATEGORIES.map((cat) => (
+                {EXPENSE_CATEGORY_OPTIONS.map((cat) => (
                   <SelectItem key={cat} value={cat}>
                     {cat}
                   </SelectItem>
@@ -86,6 +82,19 @@ export const EditExpenseDialog = ({ expense, open, onOpenChange }: EditExpenseDi
               </SelectContent>
             </Select>
           </div>
+
+          {category === "Other" && (
+            <div className="space-y-2">
+              <Label htmlFor="edit-custom-expense-category">Category name *</Label>
+              <Input
+                id="edit-custom-expense-category"
+                value={customCategory}
+                onChange={(e) => setCustomCategory(e.target.value)}
+                placeholder="Enter expense category"
+                required
+              />
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="amount">Amount *</Label>

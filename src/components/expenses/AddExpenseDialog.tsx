@@ -10,21 +10,12 @@ import { useExpenses } from "@/hooks/useExpenses";
 import { useRegions } from "@/hooks/useRegions";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
-
-const EXPENSE_CATEGORIES = [
-  "Travel",
-  "Meals",
-  "Accommodation",
-  "Office Supplies",
-  "Marketing",
-  "Utilities",
-  "Salaries",
-  "Other",
-];
+import { EXPENSE_CATEGORY_OPTIONS, resolveExpenseCategory } from "@/lib/expenseCategories";
 
 export const AddExpenseDialog = () => {
   const [open, setOpen] = useState(false);
   const [category, setCategory] = useState("");
+  const [customCategory, setCustomCategory] = useState("");
   const [amount, setAmount] = useState("");
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().split("T")[0]);
   const [description, setDescription] = useState("");
@@ -51,7 +42,8 @@ export const AddExpenseDialog = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!category || !amount) return;
+    const resolvedCategory = resolveExpenseCategory(category, customCategory);
+    if (!resolvedCategory || !amount) return;
 
     const now = Date.now();
     if (now - lastSubmitRef.current < 20000) return;
@@ -59,7 +51,7 @@ export const AddExpenseDialog = () => {
     setIsSubmitting(true);
 
     await createExpense({
-      category,
+      category: resolvedCategory,
       amount: parseFloat(amount),
       expense_date: expenseDate,
       description,
@@ -72,6 +64,7 @@ export const AddExpenseDialog = () => {
     setOpen(false);
     setIsSubmitting(false);
     setCategory("");
+    setCustomCategory("");
     setAmount("");
     setDescription("");
     setRegionId("");
@@ -98,12 +91,25 @@ export const AddExpenseDialog = () => {
             <Select value={category} onValueChange={setCategory} required>
               <SelectTrigger><SelectValue placeholder="Select category" /></SelectTrigger>
               <SelectContent>
-                {EXPENSE_CATEGORIES.map((cat) => (
+                {EXPENSE_CATEGORY_OPTIONS.map((cat) => (
                   <SelectItem key={cat} value={cat}>{cat}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
+
+          {category === "Other" && (
+            <div className="space-y-2">
+              <Label htmlFor="custom-expense-category">Category name *</Label>
+              <Input
+                id="custom-expense-category"
+                value={customCategory}
+                onChange={(e) => setCustomCategory(e.target.value)}
+                placeholder="Enter expense category"
+                required
+              />
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="amount">Amount (PKR) *</Label>

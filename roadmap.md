@@ -1,0 +1,2 @@
+- [ ] Add free-text categories for “Other” expenses and show category totals on the Expenses page.
+- [ ] Group Cash in Hand transactions into money-in and money-out sections while keeping their dates visible.
